@@ -2,108 +2,113 @@
 
 - **Student name:** Chheang Kakda
 - **Student ID:** e20221438
-- **Learner Lab user name:** voclabs/user5619350=CHHEANG_KAKDA
-- **Date completed:** 2026-11-30
+- **Learner Lab user name:** voclabs/user5812443=CHHEANG_KAKADA_2
+- **Date completed:** 2026-12-19
 
 ---
 
 ## 1. Security Group Rules
 
-`aws-database-options-security-group` with its inbound rules (SSH port 22, Custom TCP ports 8000 and 5173) and its outbound rule.
+`aws-database-options-security-group` (default VPC) with its three inbound rules (SSH 22, Custom TCP 8000 and Custom TCP 5173, all from `0.0.0.0/0`) and its default outbound rule.
 
 ![Security group rules](images/01-security-group.png)
 
 ## 2. EC2 Instance Running
 
-`aws-database-options-lab-instance` in the **Running** state with `aws-database-options-security-group` attached.
+`aws-database-options-lab-instance` (Ubuntu 24.04, `t2.micro`) in the **Running** state, with `aws-database-options-security-group` attached on the Security tab.
 
 ![EC2 instance running](images/02-ec2-running.png)
 
-![EC2 instance details](images/02b-ec2-details.png)
-
 ## 3. S3 Bucket
 
-Your `clab-imagestore-…` bucket with its public access settings and bucket policy visible.
+The `clab-imagestore-e20221438-v2` bucket with **Block all public access** turned off and the `BucketAccess` bucket policy that allows public `s3:GetObject`.
 
 ![S3 bucket permissions](images/03-s3-bucket.png)
 
 ## 4. RDS DB Instance
 
-`aws-dbo-sql` with the status **Available** and its endpoint visible.
+The RDS for MySQL instance `aws-dbo-sql` (`db.t4g.small`, initial database `educative_db`) with the status **Available** and its endpoint visible.
 
 ![RDS DB instance](images/04-rds-sql.png)
 
 ## 5. Aurora DB Status
 
-The `aws-dbo-aurora` cluster with the status **Available** and its writer and reader endpoints visible.
+The Aurora MySQL cluster `aws-dbo-aurora` and its instance `aws-dbo-aurora-instance-1` (`db.t4g.medium`) with the status **Available**, and the writer and reader endpoints visible.
 
 ![Aurora DB status](images/05-aurora-cluster.png)
 
 ## 6. DynamoDB Table
 
-The `posts` table with the status **Active** and its partition key `post_id` visible.
+The `posts` table with the status **Active** and the partition key `post_id (String)`.
 
 ![DynamoDB table](images/06-dynamodb-table.png)
 
 ## 7. Application Configuration and Testing
 
-The EC2 instance terminal after `npm start`, showing that the application started.
+`axiosConfig.js` points to `http://<EC2_Public_IP>:8000`. In `backend.py` I filled in the Aurora writer and reader endpoints, the RDS endpoint, the passwords, the S3 bucket name and the Learner Lab session credentials. The credentials are not shown in this report or in any screenshot.
+
+The EC2 terminal after `npm start`, with the FastAPI backend on port 8000 and the Vite frontend on port 5173 both running:
 
 ![Application started in the terminal](images/07-app-start.png)
 
-The application running in your browser at `http://<Public_IP_of_EC2>:5173`, with the address bar visible.
+The application in the browser at `http://<EC2_Public_IP>:5173`, with the address bar visible:
 
 ![Application in the browser](images/08-app-browser.png)
 
 ## 8. Final Infrastructure
 
-One collage of the resources you created: EC2 instance, security group, RDS and Aurora databases, DynamoDB table and S3 bucket.
+A collage of all the resources I created: the EC2 instance, the security group, the RDS and Aurora databases, the DynamoDB table and the S3 bucket.
 
 ![Final infrastructure](images/09-final-infrastructure.png)
 
 ## 9. Signup and Sample Post
 
-The signup or login page and a sample post you created.
+The signup/login page and a sample post created through the application.
 
 ![Signup and sample post](images/10-signup-post.png)
 
 ## Errors and troubleshooting (optional)
 
-On the first `npm start`, the FastAPI backend started on port 8000 but the Vite frontend (`npm run dev:frontend`) exited with code 1. Vite failed with `EACCES: permission denied` while writing its temporary `vite.config.js.timestamp-….mjs` file inside `/DatabaseOptions/socialmedia`, because that folder is owned by `root` and not by the login user.
+1. **Vite exited with code 1 (`EACCES: permission denied`).** On my first attempt, the FastAPI backend started on port 8000, but the Vite frontend (`npm run dev:frontend`) exited with code 1. Vite could not write its temporary `vite.config.js.timestamp-….mjs` file inside `/DatabaseOptions/socialmedia`. The user data script runs as `root`, so the folder belongs to `root`, and I had started the app as the `ubuntu` user. Fix: run `sudo su` first, as the lab says, then start the app. Screenshot 07 shows both servers running after this fix.
 
-![Vite permission error](images/11-error-vite-permission.png)
+   ```bash
+   sudo su
+   cd /DatabaseOptions && source venv/bin/activate
+   cd /DatabaseOptions/socialmedia && npm start
+   ```
 
-Fix: give the login user ownership of the project folder, then start the application again.
-
-```bash
-sudo chown -R $USER:$USER /DatabaseOptions
-cd /DatabaseOptions/socialmedia
-npm start
-```
+2. **S3 bucket name not available.** `clab-imagestore-e20221438` was still taken by my previous Learner Lab account, and S3 bucket names are global (`BucketAlreadyExists`). I used `clab-imagestore-e20221438-v2` instead, which still starts with `clab-imagestore` as the lab requires.
 
 ---
 
 ## Questions
 
-1. **Which instance answers the reader endpoint?**
-   With no Aurora Replica in the cluster, the reader endpoint resolves to the only instance, `aws-dbo-aurora-instance-1`, which is the writer. The reader endpoint always points to at least one available instance, and the writer can serve reads as well as writes. Both endpoints therefore reach the same database, so a user who signs up through the writer endpoint can log in through the reader endpoint.
+1. Signup writes to the Aurora **writer** endpoint and login reads from the **reader** endpoint. Your cluster has no Aurora Replica. Which instance answers the reader endpoint, and why does the application still work?
 
-2. **How is a post split between RDS and DynamoDB?**
-   The `user_post` table in RDS stores the relational part of a post: which user owns which `post_id`, plus metadata such as the image location in S3. The `posts` table in DynamoDB stores the post content itself, keyed by `post_id`. `/get_posts` first queries `user_post` in RDS to get the list of post IDs and their owners, then looks up each `post_id` in DynamoDB and merges the two results into one post object for the frontend.
+   The cluster has no Aurora Replica, so the reader endpoint resolves to the only instance, `aws-dbo-aurora-instance-1`, which is the writer. When a cluster has no replicas, Aurora points the reader endpoint at the primary instance, and the primary can serve reads as well as writes. `/signup` writes through the writer endpoint and `/login` reads through the reader endpoint, but both reach the same instance and the same `users` table. A user who has just signed up can therefore log in at once, with no replication delay.
 
-3. **What if two post IDs collide?**
-   The ID is `username + HH:MM:SS`, so it is not unique. Two posts by the same user in the same second get the same ID. Two posts by the same user on different days at the same time of day get the same ID too, because the date is not part of it. In DynamoDB, `put_item` with an existing partition key replaces the old item, so the earlier post's content is silently overwritten. In RDS, the second insert either fails on a primary key conflict or creates a duplicate row pointing at the overwritten content. A UUID or a full timestamp with date and milliseconds would avoid this.
+2. A post is split between the `user_post` table in RDS and the `posts` table in DynamoDB. What does each one store, and how does `/get_posts` join them?
 
-4. **Why does post content go into DynamoDB?**
-   Post content is semi-structured and varies from post to post (text, captions, optional fields), and the application only reads it by `post_id`. DynamoDB is a key-value / document store with a flexible schema, fast single-key lookups and on-demand scaling for a high volume of reads and writes. User accounts and the user-to-post relationship are structured and relational, so they stay in SQL.
+   - The RDS table `user_post` stores only the ownership link: `id` (the post ID) and `username`.
+   - The DynamoDB table `posts` stores the post itself under `post_id`: `title`, `content`, and `media` when a file was uploaded. `media` is the public S3 URL of the uploaded file.
+   - `/get_posts` joins them in application code, not with SQL. It runs `SELECT id, username FROM user_post` on RDS, then calls `get_item(Key={'post_id': id})` on DynamoDB for each row. It adds the `username` from SQL to the DynamoDB item and returns the merged list. If a post ID has no matching DynamoDB item, the request fails with an error.
 
-5. **Risks of the two shortcuts**
-   - **Plain-text passwords:** anyone who reads the `users` table (a leaked backup, a SQL injection, an admin) gets every password directly, and because people reuse passwords, this also exposes their other accounts. Passwords should be stored as salted hashes (bcrypt, Argon2).
-   - **Public-read S3 bucket:** anyone who knows or guesses an object URL can download every uploaded image, including private ones, without logging in. It can also generate data-transfer costs from outside traffic. Pre-signed URLs or CloudFront with restricted access would be safer.
+3. The post ID is the username followed by the time (`%H:%M:%S`). What happens if the same user publishes two posts in the same second, or on two different days at the same time?
+
+   The ID is `username + HH:MM:SS` (for example `alice14:05:09`), with no date and no milliseconds. If the same user posts twice in the same second, or on two different days at the same time of day, both posts get the same ID. `/create_post` first runs a plain `INSERT INTO user_post` on RDS, where `id` is the primary key. That insert fails with a duplicate-key error, so the API returns `500 Error creating Post` and the second post is lost. The S3 upload and the DynamoDB `put_item` never run, so the first post stays intact. On its own, DynamoDB `put_item` would silently overwrite the first post. A UUID, or a full timestamp with date and milliseconds, would make the ID unique.
+
+4. Why does the post content go into DynamoDB instead of a SQL table, according to the lab's database design?
+
+   In the lab's design, post content is semi-structured: posts have a title and content, and only some have a `media` URL. The app only ever reads a post by its key, `post_id`. A NoSQL key-value/document store such as DynamoDB fits this well: it needs no fixed schema, looks up single keys fast, and scales on demand as the number of posts grows. User accounts (`users`) and the user-to-post relationship (`user_post`) are small, structured and relational, so they stay in SQL databases.
+
+5. The `users` table stores the password exactly as the user typed it, and the S3 bucket allows anyone to read its objects. Name one risk of each choice.
+
+   - **Plain-text passwords:** anyone who can read the `users` table (a leaked backup or snapshot, SQL access, an admin) sees every password directly. `/login` and `/all` even return the password column in their responses. People reuse passwords, so this also exposes their other accounts. Passwords should be stored as salted hashes (bcrypt or Argon2).
+   - **Public-read S3 bucket:** anyone who knows or guesses an object URL (`posts/<post_id>/<filename>`) can download any uploaded file without logging in, including files meant to be private. Outside traffic can also add data-transfer costs. Pre-signed URLs, or CloudFront with Origin Access Control, would be safer.
 
 ## Clean up
 
-- [ ] EC2 instance terminated and `aws-database-options-security-group` deleted.
-- [ ] RDS instance `aws-dbo-sql` and Aurora cluster `aws-dbo-aurora` deleted.
-- [ ] S3 bucket emptied and deleted.
-- [ ] DynamoDB table `posts` deleted.
+- [x] EC2 instance terminated and `aws-database-options-security-group` deleted.
+- [x] RDS instance `aws-dbo-sql` and Aurora cluster `aws-dbo-aurora` deleted.
+- [x] S3 bucket emptied and deleted.
+- [x] DynamoDB table `posts` deleted.
